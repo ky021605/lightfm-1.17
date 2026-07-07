@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hybrid Movie Recommender</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-950 text-gray-100 min-h-screen font-sans relative">
+
+    <div id="loginScreen" class="absolute inset-0 z-50 bg-gray-950 flex flex-col items-center justify-center p-4">
+        <div class="bg-gray-900 border border-gray-800 p-8 rounded-2xl shadow-2xl max-w-sm w-full">
+            <h2 class="text-3xl font-black text-center text-indigo-500 mb-2">Hybrid.AI</h2>
+            <p class="text-gray-400 text-center text-sm mb-6">Enter your credentials to access the matrix.</p>
+            
+            <div id="loginError" class="hidden bg-red-900/30 text-red-400 text-sm p-3 rounded-lg mb-4 text-center border border-red-500/30"></div>
+
+            <div class="space-y-4">
+                <div>
+                    <label class="text-xs font-bold text-gray-500 uppercase tracking-wider">Username</label>
+                    <input type="text" id="usernameInput" value="admin" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-2 mt-1 text-white focus:outline-none focus:border-indigo-500">
+                </div>
+                <div>
+                    <label class="text-xs font-bold text-gray-500 uppercase tracking-wider">Password</label>
+                    <input type="password" id="passwordInput" value="password123" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-2 mt-1 text-white focus:outline-none focus:border-indigo-500">
+                </div>
+                <button id="loginBtn" class="w-full bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white font-bold py-2.5 rounded-lg transition mt-4">
+                    Authenticate
+                </button>
+            </div>
+            <p class="text-xs text-gray-600 text-center mt-6">Try: admin / password123</p>
+        </div>
+    </div>
+
+    <div id="mainDashboard" class="hidden">
+       <header class="border-b border-gray-800 bg-gray-900/50 backdrop-blur sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto px-4 py-4 flex flex-col sm:flex-row justify-between items-center gap-4">
+            <div class="flex items-center gap-3">
+                <span class="text-2xl font-black tracking-wider text-indigo-500 uppercase">🧠 Hybrid.AI</span>
+            </div>
+            <div class="flex items-center gap-4">
+                <span id="welcomeText" class="text-sm font-medium text-gray-400"></span>
+                
+                <button onclick="refreshRecommendations()" class="bg-gray-800 hover:bg-gray-700 text-white text-xs px-3 py-1.5 rounded border border-gray-700 transition">⟳ Refresh</button>
+                
+                <button id="logoutBtn" class="bg-gray-800 hover:bg-gray-700 text-white text-xs px-3 py-1.5 rounded border border-gray-700 transition">Logout</button>
+            </div>
+        </div>
+    </header>
+
+        <main class="max-w-7xl mx-auto px-4 py-10">
+            
+            <section class="mb-12">
+                <div class="bg-gray-900 border border-indigo-500/30 rounded-2xl overflow-hidden shadow-2xl relative flex flex-col md:flex-row">
+                    
+                    <div class="absolute -top-24 -right-24 w-96 h-96 bg-indigo-600 rounded-full mix-blend-multiply filter blur-3xl opacity-20 pointer-events-none"></div>
+            
+                    <div class="p-8 md:p-12 flex flex-col justify-center w-full md:w-2/3 z-10">
+                        <div class="flex items-center gap-2 mb-4">
+                            <span class="px-3 py-1 bg-indigo-600 text-white text-xs font-black uppercase tracking-wider rounded-full">Spotlight</span>
+                            <span class="text-indigo-400 text-sm font-semibold tracking-widest uppercase" id="motdDate">Today's Pick</span>
+                        </div>
+                        
+                        <p class="text-gray-400 font-bold tracking-widest uppercase text-sm mb-1">Movie of the Day</p>
+                        <h2 id="motdTitle" class="text-4xl md:text-5xl font-black text-white mb-4 leading-tight">Loading...</h2>
+                        
+                        <div class="flex items-center gap-4 mb-6 text-sm text-gray-400 font-semibold">
+                            <span id="motdRating" class="flex items-center gap-1 text-yellow-400">⭐ --</span>
+                            <span id="motdGenres" class="px-2 py-1 bg-gray-800 rounded-md border border-gray-700">--</span>
+                        </div>
+                        
+                        <p id="motdOverview" class="text-gray-300 text-lg leading-relaxed mb-8 line-clamp-3">
+                            Fetching the best pick for today...
+                        </p>
+                        
+                        <div>
+                            <button id="motdVibeBtn" class="px-8 py-3 bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-bold rounded-lg hover:from-indigo-400 hover:to-purple-500 transition shadow-lg shadow-indigo-500/25">
+                                🔍 Find Similar Vibe
+                            </button>
+                        </div>
+                    </div>
+            
+                    <div class="hidden md:block w-1/3 relative z-10">
+                        <img id="motdPoster" src="" alt="Featured Movie" class="w-full h-full object-cover object-top border-l border-gray-800 hidden">
+                    </div>
+                </div>
+            </section>
+            <div class="mb-8">
+                <h1 class="text-3xl font-extrabold tracking-tight">Your Top Picks</h1>
+                <p class="text-gray-400 mt-1">Personalized recommendations loaded straight from the LightFM Matrix.</p>
+            </div>
+            
+            <div id="movieGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-6"></div>
+            <section class="max-w-7xl mx-auto px-4 py-12 mt-6 border-t border-gray-800">
+            <div class="flex justify-between items-end mb-6">
+                <div class="flex items-center gap-3">
+                    <h2 class="text-2xl font-black text-white">🌟 Trending Actors</h2>
+                    <!-- NEW: Inline Refresh Button -->
+                    <button onclick="fetchTrendingActors()" class="bg-gray-900 hover:bg-gray-800 text-gray-400 hover:text-white text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded border border-gray-800 transition active:scale-95">
+                        ⟳ Refresh
+                    </button>
+                </div>
+                <p class="text-xs text-gray-500 font-bold uppercase tracking-wider">Live from TMDB</p>
+            </div>
+                
+                <div class="relative group mt-4">
+    <button onclick="scrollActors('left')" class="absolute left-0 top-1/2 -translate-y-1/2 z-20 bg-gray-900/90 hover:bg-indigo-600 text-white w-10 h-10 flex items-center justify-center rounded-full border border-gray-700 opacity-0 group-hover:opacity-100 transition-all shadow-xl backdrop-blur-sm -ml-5 hidden sm:flex focus:outline-none">
+        ❮
+    </button>
+    
+    <div id="actorsGrid" class="flex overflow-x-auto gap-6 pb-4 snap-x [&::-webkit-scrollbar]:hidden scroll-smooth relative z-10 px-2">
+        <p class="text-gray-500">Loading VIPs...</p>
+    </div>
+
+    <button onclick="scrollActors('right')" class="absolute right-0 top-1/2 -translate-y-1/2 z-20 bg-gray-900/90 hover:bg-indigo-600 text-white w-10 h-10 flex items-center justify-center rounded-full border border-gray-700 opacity-0 group-hover:opacity-100 transition-all shadow-xl backdrop-blur-sm -mr-5 hidden sm:flex focus:outline-none">
+        ❯
+    </button>
+</div>
+            </section>
+            <section id="insightsSection" class="max-w-7xl mx-auto px-4 py-12 border-t border-gray-800">
+                <h2 class="text-2xl font-black text-white mb-6">🔍 Explore by Genre</h2>
+                <div id="genreNavGrid" class="flex flex-wrap gap-3">
+                </div>
+        <!-- Dedicated Genre Results Container (Hidden by default) -->
+            <div id="genreResultsContainer" class="hidden mt-8">
+            <div class="flex justify-between items-end mb-6 border-t border-gray-800 pt-8">
+            <h2 id="genreResultsTitle" class="text-3xl font-extrabold tracking-tight text-white">Genre Results</h2>
+            <button onclick="document.getElementById('genreResultsContainer').classList.add('hidden')" class="text-sm font-bold text-gray-500 hover:text-red-400 transition bg-gray-900 px-3 py-1 rounded border border-gray-800">✖ Close Results</button>
+        </div>
+        
+        <!-- The new grid where genre movies will live -->
+        <div id="genreResultsGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-6"></div>
+    </div>
+</section>
+        </main>
+    </div>
+
+    <script>
+        const API_BASE = "http://127.0.0.1:5000/api";
+        let currentUserMatrixId = null;
+
+        // UI Elements
+        const loginScreen = document.getElementById('loginScreen');
+        const mainDashboard = document.getElementById('mainDashboard');
+        const loginBtn = document.getElementById('loginBtn');
+        const logoutBtn = document.getElementById('logoutBtn');
+        const loginError = document.getElementById('loginError');
+        const movieGrid = document.getElementById('movieGrid');
+        const welcomeText = document.getElementById('welcomeText');
+
+        // --- 1. LOGIN LOGIC ---
+        loginBtn.addEventListener('click', async () => {
+            const username = document.getElementById('usernameInput').value;
+            const password = document.getElementById('passwordInput').value;
+            
+            loginBtn.textContent = "Checking...";
+
+            try {
+                const response = await fetch(`${API_BASE}/login`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    // Login successful! Hide login, show dashboard
+                    currentUserMatrixId = data.matrix_id;
+                    welcomeText.textContent = `Welcome, ${data.username}`;
+                    loginScreen.classList.add('hidden');
+                    mainDashboard.classList.remove('hidden');
+                    loginError.classList.add('hidden');
+                    
+                    // Fetch movies for this specific user
+                    fetchRecommendations(currentUserMatrixId);
+                } else {
+                    // Login failed
+                    loginError.textContent = data.error;
+                    loginError.classList.remove('hidden');
+                }
+            } catch (err) {
+                loginError.textContent = "Cannot connect to server. Is app.py running?";
+                loginError.classList.remove('hidden');
+            } finally {
+                loginBtn.textContent = "Authenticate";
+            }
+        });
+
+        // --- 2. LOGOUT LOGIC ---
+        logoutBtn.addEventListener('click', () => {
+            currentUserMatrixId = null;
+            mainDashboard.classList.add('hidden');
+            loginScreen.classList.remove('hidden');
+            movieGrid.innerHTML = ''; // Clear out the movies
+        });
+
+        // --- 3. FETCH MOVIES LOGIC ---
+        async function fetchRecommendations(userId) {
+            movieGrid.innerHTML = '<p class="text-gray-400">Consulting AI Matrix...</p>';
+            try {
+                const response = await fetch(`${API_BASE}/recommend?user_id=${userId}&top_n=6`);
+                const data = await response.json();
+                renderMovies(data.recommendations);
+            } catch (error) {
+                movieGrid.innerHTML = '<p class="text-red-400">Failed to load movies.</p>';
+            }
+        }
+let currentUsername = "Anonymous"; // Update this when the user logs in!
+
+        function renderMovies(movies, targetId = 'movieGrid') {
+
+            const targetContainer = document.getElementById(targetId);
+            targetContainer.innerHTML = '';
+
+            movies.forEach(movie => {
+                const posterUrl = movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : "https://images.unsplash.com/photo-1485846234645-a62644f84728?q=80&w=500&auto=format&fit=crop";
+                
+                let commentsHTML = movie.comments.map(c => `<div class="mb-1 border-b border-gray-800 pb-1"><span class="font-bold text-indigo-400">${c.username}:</span> <span class="text-gray-300">${c.text}</span></div>`).join('');
+                if (commentsHTML === '') commentsHTML = '<span class="text-gray-600 italic">No comments yet. Be the first!</span>';
+
+                // Mood Badge Logic
+                let moodBadge = '';
+                if (movie.mood_score >= 0.4) {
+                    moodBadge = `<span class="bg-green-900/50 text-green-400 border border-green-700/50 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shadow-lg">🟢 Uplifting</span>`;
+                } else if (movie.mood_score <= -0.4) {
+                    moodBadge = `<span class="bg-red-900/50 text-red-400 border border-red-700/50 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shadow-lg">🔴 Dark / Gritty</span>`;
+                } else {
+                    moodBadge = `<span class="bg-gray-800/50 text-gray-400 border border-gray-700/50 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shadow-lg">⚪ Neutral</span>`;
+                }
+
+                // If this is a "Similarity" search, show the match percentage, otherwise hide it
+                const matchBadge = movie.similarity_match ? `<span class="bg-yellow-900/50 text-yellow-400 border border-yellow-700/50 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shadow-lg">${movie.similarity_match} Match</span>` : '';
+                // Safely format the release year if it exists in the data
+                const yearHTML = movie.release_year ? `<span class="text-gray-500 font-normal text-xs ml-1">(${movie.release_year})</span>` : '';
+
+                const cardHTML = `
+                    <div class="group relative bg-gray-900 rounded-2xl overflow-hidden border border-gray-800 flex flex-col shadow-xl h-full">
+                        
+                        <div class="absolute top-3 left-3 flex flex-col gap-2 z-30 pointer-events-none">
+                            <span class="bg-gray-950/80 text-indigo-400 font-black text-sm px-2.5 py-1 rounded-xl border border-gray-800 self-start">#${movie.rank}</span>
+                            ${moodBadge}
+                            ${matchBadge}
+                        </div>
+                        
+                        <div class="aspect-[2/3] w-full overflow-hidden bg-gray-950 relative group/poster flex-shrink-0">
+                            <img src="${posterUrl}" class="w-full h-full object-cover transition-transform duration-500 group-hover/poster:scale-110">
+                            
+                            <div class="absolute inset-0 bg-gray-950/90 opacity-0 group-hover/poster:opacity-100 transition-opacity duration-300 flex flex-col p-4 z-20 overflow-y-auto cursor-default">
+                                <h4 class="text-white font-black text-sm mb-1">${movie.title}</h4>
+                                <p class="text-indigo-400 text-[10px] font-bold uppercase tracking-wider mb-2">${movie.genres || "Cinema"}</p>
+                                <p class="text-xs text-gray-300 leading-relaxed text-left">
+                                    ${movie.overview || "No description available."}
+                                </p>
+                            </div>
+                        </div>
+                        
+                        <div class="p-4 flex-grow flex flex-col gap-2 bg-gray-900 relative z-30">
+                            <div class="flex justify-between items-start gap-2">
+                                <h3 class="font-bold text-sm text-gray-100 line-clamp-1" title="${movie.title}">
+                                     ${movie.title} ${yearHTML}
+                                </h3>
+                                <div class="flex items-center gap-1 bg-gray-950/50 px-1.5 py-0.5 rounded border border-gray-800 shrink-0">
+                                    <span class="text-[10px]">⭐</span>
+                                    <span class="text-xs font-bold text-yellow-500">${movie.rating || 'N/A'}</span>
+                                </div>
+                            </div>
+                            <p class="text-[10px] text-gray-500 font-semibold tracking-wide uppercase truncate">${movie.genres || "Cinema"}</p>
+                            
+                            <div class="flex justify-between items-center mt-1 border-y border-gray-800 py-2">
+                                <button type="button" onclick="sendInteraction(${movie.tmdb_id}, 'like')" class="flex items-center gap-1 text-xs font-bold text-gray-400 hover:text-indigo-400 transition">👍 <span id="like-count-${movie.tmdb_id}">${movie.likes}</span></button>
+                                <button type="button" onclick="sendInteraction(${movie.tmdb_id}, 'dislike')" class="flex items-center gap-1 text-xs font-bold text-gray-400 hover:text-red-400 transition">👎 <span id="dislike-count-${movie.tmdb_id}">${movie.dislikes}</span></button>
+                                <button type="button" onclick="promptComment(${movie.tmdb_id})" class="text-xs font-bold text-gray-400 hover:text-indigo-400 transition" title="Discuss">💬</button>
+                                <button type="button" onclick="fetchSimilarMood(${movie.tmdb_id})" class="text-[10px] font-black uppercase tracking-widest bg-indigo-900/50 text-indigo-300 hover:bg-indigo-600 hover:text-white px-2 py-1 rounded border border-indigo-700/50 transition shadow-lg">🔮 Find Vibe</button>
+                            </div>
+                            
+                            <div id="comments-${movie.tmdb_id}" class="text-[11px] mt-1 h-20 overflow-y-auto pr-1">
+                                ${commentsHTML}
+                            </div>
+                        </div>
+                    </div>`;
+                targetContainer.insertAdjacentHTML('beforeend', cardHTML);
+            });
+        }
+         
+        async function fetchSimilarMood(tmdbId) {
+    const movieGrid = document.getElementById('movieGrid');
+    
+    // 1. Show the loading spinner
+    movieGrid.innerHTML = `
+        <div class="col-span-full flex flex-col items-center justify-center py-20">
+            <div class="w-12 h-12 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mb-4"></div>
+            <p class="text-indigo-400 font-bold tracking-widest uppercase text-sm">Consulting AI Matrix...</p>
+        </div>`;
+    
+    try {
+        // 2. Add a 10-second timeout limit so the page NEVER freezes forever
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10000); 
+
+        const response = await fetch(`${API_BASE}/similar?tmdb_id=${tmdbId}&top_n=6`, {
+            signal: controller.signal
+        });
+        
+        clearTimeout(timeoutId); // Clear the timeout if the server answers in time
+        
+        if (!response.ok) throw new Error(`Server crashed with status: ${response.status}`);
+
+        const data = await response.json();
+        
+        if (data.success) {
+            document.querySelector("h1").textContent = "Emotionally Similar Movies";
+            document.querySelector("h1 + p").textContent = "AI matches generated purely by VADER sentiment analysis.";
+            renderMovies(data.recommendations);
+            
+            // Automatically scroll up to show the new movies
+            document.getElementById('movieGrid').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else {
+            movieGrid.innerHTML = `<p class="col-span-full text-center text-red-400 py-10">Error: ${data.error || 'No vibes found.'}</p>`;
+        }
+    } catch (error) {
+        console.error("Vibe fetch error:", error);
+        
+        // 3. Catch exactly why it failed and show it on the screen
+        if (error.name === 'AbortError') {
+            movieGrid.innerHTML = '<p class="col-span-full text-center text-red-500 font-bold py-10">Request Timed Out! Your Python backend (app.py) is stuck in a loop and not responding.</p>';
+        } else {
+            movieGrid.innerHTML = `<p class="col-span-full text-center text-red-500 font-bold py-10">Backend Error: Check your Python terminal for crash logs.</p>`;
+        }
+    }
+}
+
+        // --- NEW: SOCIAL INTERACTION LOGIC ---
+        function promptComment(tmdbId) {
+            // Open a popup to get the user's comment
+            const text = prompt("Write your review or comment for this movie:");
+            if (text && text.trim() !== "") {
+                sendInteraction(tmdbId, 'comment', text);
+            }
+        }
+
+        async function sendInteraction(tmdbId, action, text = "") {
+            try {
+                // Safely grab the username (default to Anonymous if the input doesn't exist)
+                const usernameInput = document.getElementById('usernameInput');
+                const currentUsername = usernameInput ? usernameInput.value : "Anonymous";
+
+                // Send the data silently to the Python Backend
+                const response = await fetch(`${API_BASE}/interact`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        tmdb_id: tmdbId,
+                        action: action,
+                        text: text,
+                        username: currentUsername
+                    })
+                });
+                
+                const responseData = await response.json();
+
+                // If Python saved it successfully, update JUST the targeted HTML element
+                if (responseData.success) {
+                    
+                    if (action === 'like') {
+                        document.getElementById(`like-count-${tmdbId}`).innerText = responseData.data.likes;
+                        
+                    } else if (action === 'dislike') {
+                        document.getElementById(`dislike-count-${tmdbId}`).innerText = responseData.data.dislikes;
+                        
+                    } else if (action === 'comment') {
+                        const commentsDiv = document.getElementById(`comments-${tmdbId}`);
+                        
+                        // Clear the "No comments yet" text if it's the first comment
+                        if (commentsDiv.innerHTML.includes("No comments yet")) {
+                            commentsDiv.innerHTML = '';
+                        }
+                        
+                        // Inject the new comment safely at the bottom
+                        const newCommentHTML = `<div class="mb-1 border-b border-gray-800 pb-1"><span class="font-bold text-indigo-400">${currentUsername}:</span> <span class="text-gray-300">${text}</span></div>`;
+                        commentsDiv.insertAdjacentHTML('beforeend', newCommentHTML);
+                        
+                        // Auto-scroll the tiny box to the bottom so the user sees their new comment
+                        commentsDiv.scrollTop = commentsDiv.scrollHeight;
+                    }
+                }
+            } catch (err) {
+                console.error("Error connecting to server:", err);
+            }
+        }
+        
+        async function refreshRecommendations() {
+            // 1. Show a loading state so the user knows it's working
+            movieGrid.innerHTML = '<div class="col-span-full flex justify-center py-20"><div class="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-500"></div></div>';
+            
+            // 2. Change the header title back to default
+            document.querySelector("h1").textContent = "Your Top Picks";
+            document.querySelector("h1 + p").textContent = "Personalized recommendations loaded straight from the LightFM Matrix.";
+
+            try {
+                // 3. Fetch fresh recommendations from your Flask backend
+                // (Assuming user_id 42, or pull this from your login session)
+                const response = await fetch(`${API_BASE}/recommend?user_id=42&top_n=6`);
+                const data = await response.json();
+                
+                if (data.success) {
+                    renderMovies(data.recommendations);
+                }
+            } catch (error) {
+                movieGrid.innerHTML = '<p class="text-red-400 col-span-full text-center">Failed to refresh. Please try again.</p>';
+            }
+        }
+
+        // Fetch and render insights when the page loads
+// List of genres to display
+const genres = ["Action", "Adventure", "Comedy", "Drama", "Horror", "Sci-Fi", "Thriller", "Fantasy", "Mystery"];
+
+async function fetchMoviesByGenre(genre) {
+    const resultsContainer = document.getElementById('genreResultsContainer');
+    const resultsGrid = document.getElementById('genreResultsGrid');
+    const resultsTitle = document.getElementById('genreResultsTitle');
+
+    // 1. Unhide the new section and set the title
+    resultsContainer.classList.remove('hidden');
+    resultsTitle.innerHTML = `Explore: <span class="text-indigo-400">${genre}</span>`;
+    
+    // 2. Show a loading state inside the NEW grid
+    resultsGrid.innerHTML = `
+        <div class="col-span-full flex flex-col items-center justify-center py-10">
+            <div class="w-8 h-8 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mb-4"></div>
+            <p class="text-indigo-400 font-bold text-sm uppercase tracking-widest">Loading ${genre}...</p>
+        </div>`;
+
+    // 3. Scroll the user down smoothly so they see the new container opening
+    resultsContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+    try {
+        const response = await fetch(`${API_BASE}/genre/${genre}`);
+        const data = await response.json();
+        
+        if (data.success) {
+            // 4. Send the movies to the NEW grid!
+            renderMovies(data.recommendations, 'genreResultsGrid');
+        }
+    } catch (err) {
+        console.error("Genre filter failed:", err);
+        resultsGrid.innerHTML = '<p class="col-span-full text-center text-red-500 py-10">Failed to load movies.</p>';
+    }
+}
+
+function initGenreNavigation() {
+    const navGrid = document.getElementById('genreNavGrid');
+    navGrid.innerHTML = ''; // Clear previous content
+    
+    genres.forEach(genre => {
+        const btn = document.createElement('button');
+        // Styled to look like sleek buttons
+        btn.className = "px-6 py-3 bg-gray-900 hover:bg-indigo-600 text-white font-bold rounded-lg border border-gray-700 transition transform hover:scale-105 active:scale-95";
+        btn.textContent = genre;
+        
+        // Use your existing fetch function
+        btn.onclick = () => {
+            fetchMoviesByGenre(genre);
+            // Smooth scroll back to top of the grid
+            document.getElementById('movieGrid').scrollIntoView({ behavior: 'smooth' });
+        };
+        navGrid.appendChild(btn);
+    });
+}
+
+
+
+// Call this when the page loads
+initGenreNavigation();
+
+// --- NEW: FETCH MOVIE OF THE DAY ---
+async function fetchMovieOfTheDay() {
+    try {
+        const response = await fetch(`${API_BASE}/movie-of-the-day`);
+        const data = await response.json();
+        
+        if (data.success) {
+            const movie = data.movie;
+            
+            document.getElementById('motdTitle').textContent = movie.title;
+            document.getElementById('motdOverview').textContent = movie.overview;
+            document.getElementById('motdRating').innerHTML = `⭐ ${movie.rating}`;
+            document.getElementById('motdGenres').textContent = movie.genres.replace(/\|/g, ', '); 
+            
+            const options = { weekday: 'long', month: 'short', day: 'numeric' };
+            document.getElementById('motdDate').textContent = new Date().toLocaleDateString('en-US', options);
+            
+            const posterImg = document.getElementById('motdPoster');
+            if (movie.poster_path) {
+                posterImg.src = `https://image.tmdb.org/t/p/w500${movie.poster_path}`;
+                posterImg.classList.remove('hidden');
+            }
+            
+            document.getElementById('motdVibeBtn').onclick = () => {
+                fetchSimilarMood(movie.tmdb_id);
+            };
+        }
+    } catch (err) {
+        console.error("Failed to load Movie of the Day:", err);
+    }
+}
+
+// --- NEW: TRENDING ACTORS LOGIC ---
+async function fetchTrendingActors() {
+    const actorsGrid = document.getElementById('actorsGrid');
+    
+    // NEW: Show a mini spinner inside the avatar bar while refreshing
+    actorsGrid.innerHTML = `
+        <div class="flex items-center gap-3 py-6 px-2">
+            <div class="w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
+            <span class="text-xs font-bold text-indigo-400 uppercase tracking-widest">Refreshing Matrix VIPs...</span>
+        </div>`;
+
+    try {
+        const res = await fetch(`${API_BASE}/trending-actors`);
+        const data = await res.json();
+        
+        if (data.success) {
+            actorsGrid.innerHTML = '';
+            
+            data.actors.forEach(actor => {
+                const imgUrl = `https://image.tmdb.org/t/p/w200${actor.profile_path}`;
+                const safeName = actor.name.replace(/'/g, "\\'"); 
+                
+                const actorHTML = `
+                    <div class="flex flex-col items-center gap-3 cursor-pointer group flex-shrink-0 snap-start" onclick="fetchActorMovies(${actor.id}, '${safeName}')">
+                        <div class="w-24 h-24 rounded-full overflow-hidden border-4 border-gray-800 group-hover:border-indigo-500 transition-all duration-300 shadow-lg group-hover:shadow-indigo-500/50 group-hover:scale-105">
+                            <img src="${imgUrl}" alt="${actor.name}" class="w-full h-full object-cover object-top">
+                        </div>
+                        <span class="text-xs font-bold text-gray-300 group-hover:text-white text-center w-24 truncate transition-colors">${actor.name}</span>
+                    </div>
+                `;
+                actorsGrid.insertAdjacentHTML('beforeend', actorHTML);
+            });
+        }
+    } catch (err) {
+        console.error("Failed to fetch actors", err);
+    }
+}
+
+async function fetchActorMovies(actorId, actorName) {
+    // REUSING the dynamic container from your Genre section!
+    const resultsContainer = document.getElementById('genreResultsContainer');
+    const resultsGrid = document.getElementById('genreResultsGrid');
+    const resultsTitle = document.getElementById('genreResultsTitle');
+
+    resultsContainer.classList.remove('hidden');
+    resultsTitle.innerHTML = `Starring: <span class="text-indigo-400">${actorName}</span>`;
+    
+    resultsGrid.innerHTML = `
+        <div class="col-span-full flex flex-col items-center justify-center py-10">
+            <div class="w-8 h-8 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mb-4"></div>
+            <p class="text-indigo-400 font-bold text-sm uppercase tracking-widest">Searching Filmography...</p>
+        </div>`;
+    
+    // Auto-scroll down so they see the new grid opening
+    resultsContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+    try {
+        const res = await fetch(`${API_BASE}/actor/${actorId}/movies`);
+        const data = await res.json();
+        
+        if (data.success && data.recommendations.length > 0) {
+            renderMovies(data.recommendations, 'genreResultsGrid');
+        } else {
+            resultsGrid.innerHTML = '<p class="col-span-full text-center text-gray-500 py-10">No poster data available for this actor.</p>';
+        }
+    } catch (err) {
+        resultsGrid.innerHTML = '<p class="col-span-full text-center text-red-500 py-10">Failed to load movies.</p>';
+    }
+}
+
+// --- NEW: ARROW SCROLLING LOGIC ---
+function scrollActors(direction) {
+    const container = document.getElementById('actorsGrid');
+    // Scroll by roughly the width of 3 avatars at a time
+    const scrollAmount = 350; 
+    
+    if (direction === 'left') {
+        container.scrollBy({ left: -scrollAmount, behavior: 'smooth' });
+    } else {
+        container.scrollBy({ left: scrollAmount, behavior: 'smooth' });
+    }
+}
+
+// Ensure actors load when the page boots up
+fetchTrendingActors();
+
+// Call it on load
+fetchMovieOfTheDay();
+        
+    </script>
+</body>
+</html>
