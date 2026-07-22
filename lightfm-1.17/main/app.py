@@ -55,10 +55,27 @@ except FileNotFoundError:
 # ==========================================
 # PHASE 2: DATABASES
 # ==========================================
+
 # User authentication database
 USER_DATABASE = {
-    "admin": {"password": "password123", "matrix_id": 42},
-    "testuser": {"password": "abc", "matrix_id": 105}
+    "admin": {
+        "password": "password123", 
+        "matrix_id": 42, 
+        "preferred_genres": ["Action", "Sci-Fi"],
+        "display_name": "Admin Boss",
+        "birthday": "2000-01-01",
+        "bio": "I love movies with explosions.",
+        "needs_onboarding": False # Admin already has data
+    },
+    "testuser1": {
+        "password": "abc", 
+        "matrix_id": 105, 
+        "preferred_genres": [],
+        "display_name": "Test User",
+        "birthday": "",
+        "bio": "",
+        "needs_onboarding": True # This user will trigger the new screen!
+    }
 }
 
 # Live interactive memory bank
@@ -78,7 +95,12 @@ def login():
     password = data.get('password')
 
     if username in USER_DATABASE and USER_DATABASE[username]['password'] == password:
-        return jsonify({"success": True, "matrix_id": USER_DATABASE[username]['matrix_id'], "username": username})
+        return jsonify({
+            "success": True, 
+            "matrix_id": USER_DATABASE[username]['matrix_id'], 
+            "username": username,
+            "needs_onboarding": USER_DATABASE[username].get("needs_onboarding", False)
+        })
     else:
         return jsonify({"success": False, "error": "Invalid username or password"}), 401
 
@@ -123,7 +145,7 @@ sia = SentimentIntensityAnalyzer()
 @app.route('/api/recommend', methods=['GET'])
 def get_live_recommendations():
     """Generates mathematically personalized recommendations using the LightFM Matrix model, 
-    with a seamless live TMDB API fallback for robustness.
+    with explicit genre boosting and a live TMDB API fallback.
     """
     try:
         # 1. Capture the logged-in user's Matrix ID dynamically
@@ -139,10 +161,31 @@ def get_live_recommendations():
                 user_matrix_id = int(user_id)
                 num_items = len(df_movies)
                 
+                # --- NEW: EXTRACT USER'S PROFILE PREFERENCES ---
+                # Search the database to find the genres this specific user added to their profile
+                preferred_genres = []
+                for uname, udata in USER_DATABASE.items():
+                    if udata.get("matrix_id") == user_matrix_id:
+                        preferred_genres = udata.get("preferred_genres", [])
+                        break
+                # -----------------------------------------------
+
                 # Run LightFM mathematical matrix factorization across all items for this user
                 scores = model.predict(user_matrix_id, np.arange(num_items))
                 
-                # --- NEW: EXPLORATION VS EXPLOITATION ---
+                # --- NEW: EXPLICIT GENRE BOOSTING (POST-PROCESSING) ---
+                # If the user has profile genres, artificially boost those movies to the top
+                if preferred_genres:
+                    for i in range(num_items):
+                        m_id = df_movies.iloc[i]['movie_id']
+                        movie_genres = genre_map.get(m_id, "")
+                        
+                        # If any preferred genre is inside the movie's genre string, boost the AI score!
+                        if any(pref.lower() in str(movie_genres).lower() for pref in preferred_genres):
+                            scores[i] += 5.0  # Massive weight multiplier to guarantee priority
+                # ------------------------------------------------------
+                
+                # --- EXPLORATION VS EXPLOITATION ---
                 # 1. Grab a larger pool of highly recommended movies for this specific user (e.g., Top 30)
                 pool_size = max(top_n, 30)
                 if pool_size > num_items:
@@ -239,7 +282,7 @@ def get_live_recommendations():
         return jsonify({"success": True, "recommendations": recommendations})
         
     except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 500
+        return jsonify({"success": False, "error": str(e)})
 
 
 @app.route('/api/similar', methods=['GET'])
@@ -462,6 +505,201 @@ def get_actor_movies(actor_id):
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500
 
+@app.route('/api/profile/<username>', methods=['GET'])
+def get_profile(username):
+    """Fetches user profile details, personal info, and their history of liked movies."""
+    user = USER_DATABASE.get(username)
+    if not user:
+        return jsonify({"success": False, "error": "User not found"}), 404
+    
+    liked_movies = []
+    try:
+        df_likes = pd.read_csv("data/real_likes.csv", names=["matrix_id", "tmdb_id", "weight"])
+        user_likes = df_likes[df_likes["matrix_id"] == user["matrix_id"]]["tmdb_id"].tolist()
+        
+        for m_id in set(user_likes):
+            if int(m_id) in title_map:
+                liked_movies.append({
+                    "tmdb_id": int(m_id),
+                    "title": title_map.get(int(m_id), "Unknown"),
+                    "poster_path": poster_map.get(int(m_id), ""),
+                    "rating": float(rating_map.get(int(m_id), 0.0))
+                })
+    except FileNotFoundError:
+        pass 
+    
+    liked_movies.sort(key=lambda x: x['rating'], reverse=True)
+    
+    return jsonify({
+        "success": True, 
+        "genres": user.get("preferred_genres", []),
+        "liked_movies": liked_movies,
+        "display_name": user.get("display_name", ""),
+        "birthday": user.get("birthday", ""),
+        "bio": user.get("bio", "")
+    })
+
+@app.route('/api/profile/update_details', methods=['POST'])
+def update_profile_details():
+    """Allows users to update their personal details."""
+    data = request.json
+    username = data.get('username')
+    
+    if username in USER_DATABASE:
+        USER_DATABASE[username]['display_name'] = data.get('display_name', '')
+        USER_DATABASE[username]['birthday'] = data.get('birthday', '')
+        USER_DATABASE[username]['bio'] = data.get('bio', '')
+        return jsonify({"success": True})
+        
+    return jsonify({"success": False, "error": "User not found"})
+
+
+@app.route('/api/movie/<int:movie_id>', methods=['GET'])
+def get_movie_details(movie_id):
+    """Fetches full movie details including Director and Actors for the Details Page."""
+    try:
+        # 1. Try to find the movie in our local AI database first
+        local_movie = df_movies[df_movies['movie_id'] == movie_id]
+        
+        if not local_movie.empty:
+            row = local_movie.iloc[0]
+            release_date = str(row.get('release_date', row.get('release_year', '')))
+            
+            movie_data = {
+                "tmdb_id": movie_id,
+                "title": row.get('title', 'Unknown Title'),
+                "overview": row.get('overview', 'No description available.'),
+                "poster_path": row.get('poster_path', ''),
+                "genres": row.get('genres', 'Cinema'),
+                "rating": round(float(row.get('vote_average', 0.0)), 1),
+                "director": row.get('director', 'Unknown'),
+                "actors": row.get('actors', 'Unknown'),
+                "release_year": release_date[:4] if release_date else ""
+            }
+        else:
+            # 2. LIVE TMDB FALLBACK: If they clicked a brand new trending movie not in our DB
+            TMDB_TOKEN = os.getenv("TMDB_ACCESS_TOKEN")
+            headers = {"Authorization": f"Bearer {TMDB_TOKEN}", "accept": "application/json"}
+            
+            res = requests.get(f"https://api.themoviedb.org/3/movie/{movie_id}?language=en-US", headers=headers)
+            if res.status_code != 200:
+                return jsonify({"success": False, "error": "Movie not found"}), 404
+                
+            m = res.json()
+            
+            # Ask TMDB for the specific Cast and Crew list
+            cred_res = requests.get(f"https://api.themoviedb.org/3/movie/{movie_id}/credits?language=en-US", headers=headers)
+            director, actors = "Unknown", "Unknown"
+            
+            if cred_res.status_code == 200:
+                c_data = cred_res.json()
+                director = next((c["name"] for c in c_data.get("crew", []) if c["job"] == "Director"), "Unknown")
+                actors_list = [a["name"] for a in c_data.get("cast", [])[:5]] # Get top 5 actors
+                actors = "|".join(actors_list) if actors_list else "Unknown"
+                
+            genre_names = [g['name'] for g in m.get('genres', [])]
+            
+            movie_data = {
+                "tmdb_id": movie_id,
+                "title": m.get('title', 'Unknown Title'),
+                "overview": m.get('overview', 'No description available.'),
+                "poster_path": m.get('poster_path', ''),
+                "genres": "|".join(genre_names),
+                "rating": round(m.get('vote_average', 0.0), 1),
+                "director": director,
+                "actors": actors,
+                "release_year": m.get('release_date', '')[:4] if m.get('release_date') else ""
+            }
+
+        # 3. Attach their Social interactions (Likes/Dislikes)
+        social_data = SOCIAL_DB.get(str(movie_id), {"likes": 0, "dislikes": 0, "comments": []})
+        movie_data["social"] = social_data
+
+        return jsonify({"success": True, "movie": movie_data})
+        
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
+
+@app.route('/api/onboarding/movies', methods=['GET'])
+def get_onboarding_movies():
+    """Fetches a highly-rated, diverse set of movies for new users to choose from."""
+    try:
+        # Grab the top 50 highest rated movies from our local AI database
+        top_movies = df_movies[df_movies['vote_average'] > 7.0]
+        
+        # Randomly sample 18 of them so the grid looks fresh every time
+        if not top_movies.empty:
+            sample_size = min(18, len(top_movies))
+            selected = top_movies.sample(sample_size).to_dict('records')
+            
+            results = []
+            for m in selected:
+                results.append({
+                    "tmdb_id": int(m['movie_id']),
+                    "title": m.get('title', 'Unknown'),
+                    "poster_path": m.get('poster_path', '')
+                })
+            return jsonify({"success": True, "movies": results})
+        return jsonify({"success": False, "error": "No movies found."})
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)})
+
+@app.route('/api/onboarding/complete', methods=['POST'])
+def complete_onboarding():
+    """Saves the user's initial movie selections straight into the ML pipeline."""
+    data = request.json
+    username = data.get('username')
+    selected_movies = data.get('selected_movies', []) # Array of TMDB IDs
+    
+    if username in USER_DATABASE:
+        matrix_id = USER_DATABASE[username]['matrix_id']
+        
+        # 1. Flip their status so they never see the onboarding screen again
+        USER_DATABASE[username]['needs_onboarding'] = False
+        
+        # 2. Inject their choices into the Matrix CSV file!
+        os.makedirs("data", exist_ok=True)
+        with open("data/real_likes.csv", "a") as f:
+            for m_id in selected_movies:
+                f.write(f"{matrix_id},{m_id},1.0\n")
+                
+                # Instantly add a like to the social database too
+                if str(m_id) not in SOCIAL_DB:
+                    SOCIAL_DB[str(m_id)] = {"likes": 1, "dislikes": 0, "comments": []}
+                else:
+                    SOCIAL_DB[str(m_id)]['likes'] += 1
+                    
+        return jsonify({"success": True})
+        
+    return jsonify({"success": False, "error": "User not found"})
+
+@app.route('/api/top10', methods=['GET'])
+def get_top_10():
+    """Fetches the Top 10 most popular movies in Malaysia right now."""
+    try:
+        TMDB_TOKEN = os.getenv("TMDB_ACCESS_TOKEN")
+        headers = {"Authorization": f"Bearer {TMDB_TOKEN}", "accept": "application/json"}
+        
+        # Notice the region=MY parameter! This makes it hyper-localized to Malaysia.
+        url = "https://api.themoviedb.org/3/movie/popular?language=en-US&page=1&region=MY"
+        
+        res = requests.get(url, headers=headers)
+        if res.status_code == 200:
+            movies = res.json().get('results', [])[:10] # Slice exactly the first 10
+            
+            results = []
+            for rank, m in enumerate(movies):
+                results.append({
+                    "rank": rank + 1,
+                    "tmdb_id": m["id"],
+                    "title": m.get("title", "Unknown"),
+                    "poster_path": m.get("poster_path", "")
+                })
+            return jsonify({"success": True, "top10": results})
+            
+        return jsonify({"success": False, "error": "TMDB connection failed"}), 500
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 500
 
 # ==========================================
 # PHASE 4: IGNITION
